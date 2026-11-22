@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { esProfesor } from '../common/utils/roles.util';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Ingrediente } from './entities/ingrediente.entity';
@@ -53,8 +54,7 @@ export class IngredientesService {
   findAll(user: any) {
     // LÓGICA DE ROLES
     // Si es Profesor (o admin), ve TODO.
-    // Ajusta 'profesor' según como se llame el rol en tu DB (ej: 'admin', 'docente')
-    if (user.rol === 'profesor' || user.rol === 'admin') {
+    if (esProfesor(user)) {
         return this.ingredienteRepository.find({ 
             order: { nombre_ingrediente: 'ASC' } 
         });
@@ -77,7 +77,7 @@ export class IngredientesService {
     };
 
     // Si no es profesor, forzamos que el usuario coincida
-    if (user.rol !== 'profesor' && user.rol !== 'admin') {
+    if (!esProfesor(user)) {
         options.where.usuario = { id: user.id };
     }
 
@@ -105,10 +105,10 @@ export class IngredientesService {
     }
 
     // Verificar si es dueño o profesor
-    const esProfesor = user.rol === 'profesor' || user.rol === 'admin';
+    const esProf = esProfesor(user);
     const esDuenio = ingredienteOriginal.usuario && ingredienteOriginal.usuario.id === user.id;
 
-    if (!esProfesor && !esDuenio) {
+    if (!esProf && !esDuenio) {
         throw new ForbiddenException('No tienes permiso para editar este ingrediente');
     }
 
@@ -141,10 +141,10 @@ export class IngredientesService {
 
     if (!ingrediente) throw new NotFoundException('Ingrediente no encontrado');
 
-    const esProfesor = user.rol === 'profesor' || user.rol === 'admin';
+    const esProf = esProfesor(user);
     const esDuenio = ingrediente.usuario && ingrediente.usuario.id === user.id;
 
-    if (!esProfesor && !esDuenio) {
+    if (!esProf && !esDuenio) {
         throw new ForbiddenException('No tienes permiso para eliminar este ingrediente');
     }
 

@@ -9,7 +9,6 @@ import { IngredientesModule } from './ingredientes/ingredientes.module';
 import { ComprasModule } from './compras/compras.module';
 import { ProveedoresModule } from './proveedores/proveedores.module';
 import { RecetasModule } from './recetas/recetas.module';
-import { RecetasIngredientesModule } from './recetas_ingredientes/recetas_ingredientes.module';
 
 // Entidades necesarias para el Dashboard
 import { Receta } from './recetas/entities/receta.entity';
@@ -20,6 +19,7 @@ import { Compra } from './compras/entities/compra.entity';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
+import { RolesGuard } from './auth/guards/roles.guard';
 
 @Module({
   imports: [
@@ -32,7 +32,7 @@ import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
       password: process.env.DB_PASSWORD,
       database: process.env.DB_DATABASE,
       autoLoadEntities: true,
-      synchronize: true, 
+      synchronize: process.env.NODE_ENV !== 'production',
       ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false,
     }),
     // 👇 IMPORTANTE: Esto permite usar los repositorios en AppService
@@ -43,7 +43,6 @@ import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
     ComprasModule,
     ProveedoresModule,
     RecetasModule,
-    RecetasIngredientesModule,
   ],
   controllers: [AppController], // 👈 Asegúrate de que esté aquí
   providers: [
@@ -51,6 +50,10 @@ import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
     {
       provide: APP_GUARD,
       useClass: JwtAuthGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: RolesGuard,
     },
   ],
 })

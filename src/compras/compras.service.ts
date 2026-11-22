@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { esProfesor } from '../common/utils/roles.util';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Compra } from './entities/compra.entity';
@@ -30,10 +31,10 @@ export class ComprasService {
 
     // 🔒 SEGURIDAD: Verificar que el ingrediente pertenece al usuario
     // (A menos que sea profesor/admin, quien puede editar el stock de cualquiera)
-    const esProfesor = user.rol === 'profesor' || user.rol === 'admin';
+    const esProf = esProfesor(user);
     const esDuenio = ingrediente.usuario && ingrediente.usuario.id === user.id;
 
-    if (!esProfesor && !esDuenio) {
+    if (!esProf && !esDuenio) {
         throw new ForbiddenException('No puedes agregar stock a un ingrediente que no es tuyo.');
     }
 
@@ -70,7 +71,7 @@ export class ComprasService {
     const order: any = { fecha_compra: 'DESC' };
 
     // Si es Profesor, ve TODO
-    if (user.rol === 'profesor' || user.rol === 'admin') {
+    if (esProfesor(user)) {
         return this.compraRepository.find({ relations, order });
     }
 
@@ -94,10 +95,10 @@ export class ComprasService {
     if (!compra) throw new NotFoundException('Compra no encontrada');
 
     // Verificar permisos
-    const esProfesor = user.rol === 'profesor' || user.rol === 'admin';
+    const esProf = esProfesor(user);
     const esDuenio = compra.usuario && compra.usuario.id === user.id;
 
-    if (!esProfesor && !esDuenio) {
+    if (!esProf && !esDuenio) {
         throw new ForbiddenException('No tienes permiso para ver esta compra');
     }
 

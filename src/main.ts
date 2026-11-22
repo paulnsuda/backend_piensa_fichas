@@ -24,8 +24,8 @@ async function bootstrap() {
       // 2. Limpiar el origen de posibles barras finales para evitar errores de coincidencia
       const cleanOrigin = origin.endsWith('/') ? origin.slice(0, -1) : origin;
 
-      // 3. Verificar si está en la lista o si es un subdominio de vercel.app
-      const isAllowed = allowedOrigins.includes(cleanOrigin) || cleanOrigin.endsWith('.vercel.app');
+      // 3. Verificar si está en la lista de orígenes permitidos
+      const isAllowed = allowedOrigins.includes(cleanOrigin);
 
       if (isAllowed) {
         callback(null, true);

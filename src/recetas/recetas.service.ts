@@ -1,10 +1,31 @@
-import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  ForbiddenException,
+  BadRequestException,
+} from '@nestjs/common';
+import { esProfesor } from '../common/utils/roles.util';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { Receta } from './entities/receta.entity';
-import { Ingrediente } from '../ingredientes/entities/ingrediente.entity'; 
+import { Ingrediente } from '../ingredientes/entities/ingrediente.entity';
 import { CreateRecetaDto } from './dto/create-receta.dto';
 import { UpdateRecetaDto } from './dto/update-receta.dto';
+
+/** Item mínimo necesario para calcular costos de una receta. */
+interface ItemCosto {
+  cantidad_usada: number | string;
+  costo_historico?: number | string | null;
+  ingrediente: { id: number };
+}
+
+interface ResultadoCostos {
+  costoReceta: number;
+  precioVenta: number;
+}
+
+const redondear2 = (valor: number) =>
+  Math.round((valor + Number.EPSILON) * 100) / 100;
 
 @Injectable()
 export class RecetasService {
@@ -17,26 +38,95 @@ export class RecetasService {
   ) {}
 
   // =================================================================
-  // 1. CREAR RECETA (CON CONVERSIÓN DE TIPOS)
+  // CÁLCULO DE COSTOS (siempre en el servidor)
+  // =================================================================
+  /**
+   * costo = Σ (cantidad_usada * precio), donde precio es costo_historico
+   * si viene > 0; si no, ingrediente.precio_real cargado de la BD.
+   * precio_venta = (costo / num_porciones) / (rentabilidad / 100).
+   * Ambos redondeados a 2 decimales.
+   */
+  private async calcularCostos(
+    items: ItemCosto[] = [],
+    numPorciones: number,
+    rentabilidad: number,
+  ): Promise<ResultadoCostos> {
+    // Ingredientes que necesitan el precio real desde la BD
+    const idsSinHistorico = [
+      ...new Set(
+        items
+          .filter((item) => !(Number(item.costo_historico) > 0))
+          .map((item) => item.ingrediente?.id),
+      ),
+    ];
+
+    if (idsSinHistorico.some((id) => id === undefined || id === null)) {
+      throw new BadRequestException('Cada ingrediente de la receta debe tener un id');
+    }
+
+    const preciosReales = new Map<number, number>();
+    if (idsSinHistorico.length > 0) {
+      const ingredientes = await this.ingredienteRepository.find({
+        where: { id: In(idsSinHistorico) },
+        select: { id: true, precio_real: true },
+        withDeleted: true, // recetas antiguas pueden usar ingredientes eliminados
+      });
+      ingredientes.forEach((ing) => preciosReales.set(ing.id, Number(ing.precio_real) || 0));
+
+      const faltantes = idsSinHistorico.filter((id) => !preciosReales.has(id));
+      if (faltantes.length > 0) {
+        throw new BadRequestException(
+          `Ingredientes no encontrados: ${faltantes.join(', ')}`,
+        );
+      }
+    }
+
+    const costo = items.reduce((acc, item) => {
+      const historico = Number(item.costo_historico);
+      const precio = historico > 0 ? historico : preciosReales.get(item.ingrediente.id)!;
+      return acc + (Number(item.cantidad_usada) || 0) * precio;
+    }, 0);
+
+    const porciones = Number(numPorciones) > 0 ? Number(numPorciones) : 1;
+    const rent = Number(rentabilidad);
+    const costoPorPorcion = costo / porciones;
+    const precioVenta = rent > 0 ? costoPorPorcion / (rent / 100) : costoPorPorcion;
+
+    return {
+      costoReceta: redondear2(costo),
+      precioVenta: redondear2(precioVenta),
+    };
+  }
+
+  // =================================================================
+  // 1. CREAR RECETA
   // =================================================================
   async create(dto: CreateRecetaDto, user: any) {
+    // costo_receta y precio_venta del cliente se ignoran
+    const numPorciones = dto.num_porciones !== undefined ? Number(dto.num_porciones) : 1;
+    const rentabilidad = dto.rentabilidad !== undefined ? Number(dto.rentabilidad) : 30;
+
+    const { costoReceta, precioVenta } = await this.calcularCostos(
+      dto.recetasIngredientes,
+      numPorciones,
+      rentabilidad,
+    );
+
     const nueva = this.recetaRepository.create({
-      // Mapeo Manual
       nombreReceta: dto.nombre_receta,
       tipoPlato: dto.tipo_plato,
       procedimiento: dto.procedimiento,
-      
-      // 👇 CORRECCIÓN DEL ERROR: Forzamos la conversión a Número
-      numPorciones: Number(dto.num_porciones), 
-      tamanoPorcion: Number(dto.tamano_porcion), // Esto arregla el error "string is not assignable to number"
-      costoReceta: Number(dto.costo_receta),
-      rentabilidad: Number(dto.rentabilidad),
-      precioVenta: Number(dto.precio_venta),
+
+      numPorciones,
+      tamanoPorcion: Number(dto.tamano_porcion ?? 0),
+      rentabilidad,
+      costoReceta,
+      precioVenta,
 
       recetasIngredientes: dto.recetasIngredientes,
 
       // Asignación de dueño
-      usuario: user 
+      usuario: user,
     });
 
     return await this.recetaRepository.save(nueva);
@@ -46,12 +136,12 @@ export class RecetasService {
   // 2. LISTAR RECETAS
   // =================================================================
   async findAll(user: any) {
-    const relations = ['usuario']; 
+    const relations = ['usuario'];
     const order: any = { id: 'DESC' };
 
-    if (user.rol === 'profesor' || user.rol === 'admin') {
+    if (esProfesor(user)) {
       return this.recetaRepository.find({ order, relations });
-    } 
+    }
 
     return this.recetaRepository.find({
       where: { usuario: { id: user.id } },
@@ -75,10 +165,10 @@ export class RecetasService {
 
     if (!receta) throw new NotFoundException(`Receta no encontrada`);
 
-    const esProfesor = user.rol === 'profesor' || user.rol === 'admin';
+    const esProf = esProfesor(user);
     const esDuenio = receta.usuario && receta.usuario.id === user.id;
 
-    if (!esProfesor && !esDuenio) {
+    if (!esProf && !esDuenio) {
         throw new ForbiddenException('No tienes permiso para ver esta receta');
     }
 
@@ -89,38 +179,44 @@ export class RecetasService {
   // 4. ACTUALIZAR
   // =================================================================
   async update(id: number, dto: UpdateRecetaDto, user: any) {
-    const recetaOriginal = await this.recetaRepository.findOne({ 
-        where: { id }, 
-        relations: ['usuario'] 
+    const recetaOriginal = await this.recetaRepository.findOne({
+      where: { id },
+      relations: ['usuario', 'recetasIngredientes', 'recetasIngredientes.ingrediente'],
     });
 
     if (!recetaOriginal) throw new NotFoundException(`Receta no encontrada`);
 
-    const esProfesor = user.rol === 'profesor' || user.rol === 'admin';
+    const esProf = esProfesor(user);
     const esDuenio = recetaOriginal.usuario && recetaOriginal.usuario.id === user.id;
 
-    if (!esProfesor && !esDuenio) {
+    if (!esProf && !esDuenio) {
         throw new ForbiddenException('No tienes permiso para editar esta receta');
     }
 
-    // Preparar actualización con conversiones seguras
+    // Preparar actualización (costo_receta y precio_venta del cliente se ignoran)
     const datosActualizados: any = {};
     if (dto.nombre_receta) datosActualizados.nombreReceta = dto.nombre_receta;
     if (dto.tipo_plato) datosActualizados.tipoPlato = dto.tipo_plato;
     if (dto.procedimiento) datosActualizados.procedimiento = dto.procedimiento;
 
-    // 👇 CONVERSIONES TAMBIÉN AQUÍ
-    if (dto.costo_receta !== undefined) datosActualizados.costoReceta = Number(dto.costo_receta);
     if (dto.num_porciones !== undefined) datosActualizados.numPorciones = Number(dto.num_porciones);
     if (dto.tamano_porcion !== undefined) datosActualizados.tamanoPorcion = Number(dto.tamano_porcion);
     if (dto.rentabilidad !== undefined) datosActualizados.rentabilidad = Number(dto.rentabilidad);
-    if (dto.precio_venta !== undefined) datosActualizados.precioVenta = Number(dto.precio_venta);
 
     if (dto.recetasIngredientes) datosActualizados.recetasIngredientes = dto.recetasIngredientes;
 
+    // Recalcular con los valores finales (nuevos o los ya guardados)
+    const { costoReceta, precioVenta } = await this.calcularCostos(
+      dto.recetasIngredientes ?? recetaOriginal.recetasIngredientes,
+      datosActualizados.numPorciones ?? recetaOriginal.numPorciones,
+      datosActualizados.rentabilidad ?? recetaOriginal.rentabilidad,
+    );
+    datosActualizados.costoReceta = costoReceta;
+    datosActualizados.precioVenta = precioVenta;
+
     const receta = await this.recetaRepository.preload({
       id,
-      ...datosActualizados, 
+      ...datosActualizados,
     });
 
     if (!receta) throw new NotFoundException(`Error al actualizar`);
@@ -132,7 +228,7 @@ export class RecetasService {
   // 5. ELIMINAR
   // =================================================================
   async remove(id: number, user: any) {
-    const receta = await this.findOne(id, user); 
+    const receta = await this.findOne(id, user);
     return this.recetaRepository.softRemove(receta);
   }
 
@@ -148,27 +244,26 @@ export class RecetasService {
     });
     if (pesoTotalPreparacion <= 0) pesoTotalPreparacion = 1;
 
-    const costoTotal = receta.recetasIngredientes.reduce((acc, item) => {
-      const precioCalculo = Number(item.costo_historico) > 0 
-          ? Number(item.costo_historico) 
-          : Number(item.ingrediente.precio_real);
-      return acc + (Number(item.cantidad_usada) * precioCalculo);
-    }, 0);
+    const { costoReceta: costoTotal } = await this.calcularCostos(
+      receta.recetasIngredientes,
+      receta.numPorciones,
+      receta.rentabilidad,
+    );
 
     const precioPorKilo = costoTotal / pesoTotalPreparacion;
 
     const nuevoIngrediente = this.ingredienteRepository.create({
       nombre_ingrediente: `${receta.nombreReceta} (Prep)`,
-      unidad_medida: 'kg', 
+      unidad_medida: 'kg',
       grupo: 'PREPARACIONES',
-      precioKg: precioPorKilo, 
+      precioKg: precioPorKilo,
       peso_bruto: 1,
       peso_neto: 1,
       rendimiento: 100,
       peso_unitario: 1,
       precio_real: precioPorKilo,
       es_preparacion: true,
-      usuario: user 
+      usuario: user
     });
 
     return await this.ingredienteRepository.save(nuevoIngrediente);

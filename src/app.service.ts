@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { esProfesor } from './common/utils/roles.util';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Receta } from './recetas/entities/receta.entity';
@@ -23,7 +24,7 @@ export class AppService {
     // 1. DEFINIR EL FILTRO DE SEGURIDAD
     // Si es Profesor, el filtro es vacio (trae todo).
     // Si es Alumno, el filtro busca por su ID.
-    const filtro = (user.rol === 'profesor' || user.rol === 'admin') 
+    const filtro = esProfesor(user) 
         ? {} 
         : { usuario: { id: user.id } };
 

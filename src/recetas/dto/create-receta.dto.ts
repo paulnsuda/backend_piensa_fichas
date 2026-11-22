@@ -37,8 +37,8 @@ export class CreateRecetaDto {
   num_porciones?: number;
 
   @IsOptional()
-  @IsString()
-  tamano_porcion?: string;
+  @IsNumber()
+  tamano_porcion?: number;
 
   @IsOptional()
   @IsString()

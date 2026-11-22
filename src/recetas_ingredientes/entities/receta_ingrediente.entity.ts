@@ -15,7 +15,10 @@ export class RecetaIngrediente {
   @Column('decimal', { precision: 10, scale: 2, default: 0 }) 
   costo_historico: number;
 
-  @ManyToOne(() => Receta, (receta) => receta.recetasIngredientes, { onDelete: 'CASCADE' })
+  @ManyToOne(() => Receta, (receta) => receta.recetasIngredientes, {
+    onDelete: 'CASCADE',
+    orphanedRowAction: 'delete',
+  })
   @JoinColumn({ name: 'id_receta' })
   receta: Receta;
 

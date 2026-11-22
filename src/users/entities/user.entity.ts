@@ -13,7 +13,8 @@ export class User {
   @Column({ unique: true })
   email: string;
 
-  @Column()
+  // Nunca se devuelve en consultas; cargar explícitamente con addSelect cuando se necesite
+  @Column({ select: false })
   password: string;
 
   @Column({

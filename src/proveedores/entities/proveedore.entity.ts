@@ -2,8 +2,9 @@ import {
   Entity, 
   PrimaryGeneratedColumn, 
   Column, 
-  OneToMany, 
-  ManyToOne,   // 👈 Necesario para la relación
+  OneToMany,
+  DeleteDateColumn,
+  ManyToOne,  // 👈 Necesario para la relación
   JoinColumn   // 👈 Necesario para unir con la columna SQL
 } from 'typeorm';
 import { Compra } from '../../compras/entities/compra.entity';
@@ -28,6 +29,9 @@ export class Proveedor {
 
   @Column({ default: 5 }) 
   calificacion: number;
+
+  @DeleteDateColumn()
+  deletedAt: Date;
 
   // --- RELACIONES ---
 

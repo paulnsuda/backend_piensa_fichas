@@ -27,7 +27,7 @@ export class Receta {
   numPorciones: number;
 
   // ⚠️ MEJORA: Cambiado de string a decimal para cálculos matemáticos
-  @Column({ name: 'tamano_porcion', type: 'decimal', precision: 10, scale: 2, default: 0 })
+  @Column({ name: 'tamano_porcion', type: 'decimal', precision: 10, scale: 3, default: 0 })
   tamanoPorcion: number; 
 
   @Column({ type: 'text', nullable: true })
