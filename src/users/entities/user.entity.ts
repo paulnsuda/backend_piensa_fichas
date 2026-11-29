@@ -1,9 +1,13 @@
-import { Entity, PrimaryGeneratedColumn, Column, OneToMany } from 'typeorm';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  OneToMany,
+  CreateDateColumn,
+} from 'typeorm';
 import { Rol } from '../enums/rol.enum';
 import { Receta } from '../../recetas/entities/receta.entity';
-import { Ingrediente } from '../../ingredientes/entities/ingrediente.entity'; // 👈 Importante
-import { Compra } from '../../compras/entities/compra.entity'; // 👈 Recomendado
-import { Proveedor } from '../../proveedores/entities/proveedore.entity'; // 👈 Recomendado
+import { Ingrediente } from '../../ingredientes/entities/ingrediente.entity';
 
 @Entity()
 export class User {
@@ -13,32 +17,29 @@ export class User {
   @Column({ unique: true })
   email: string;
 
-  // Nunca se devuelve en consultas; cargar explícitamente con addSelect cuando se necesite
-  @Column({ select: false })
-  password: string;
+  @Column({ type: 'varchar', length: 150 })
+  nombre: string;
+
+  @Column({ type: 'varchar', nullable: true })
+  fotoUrl: string | null;
+
+  @Column({ type: 'varchar', unique: true })
+  googleId: string;
 
   @Column({
     type: 'enum',
     enum: Rol,
-    default: Rol.ALUMNO,
+    default: Rol.ESTUDIANTE,
   })
   rol: Rol;
 
-  // --- RELACIONES (LO QUE EL USUARIO HA CREADO) ---
+  @CreateDateColumn()
+  createdAt: Date;
 
-  // 1. Recetas
+  // --- RELACIONES (temporales: recetas e ingredientes se reemplazan en fases siguientes) ---
   @OneToMany(() => Receta, (receta) => receta.usuario)
   recetas: Receta[];
 
-  // 2. Ingredientes (ESTO ES LO QUE ARREGLA TU ERROR ACTUAL) 👇
   @OneToMany(() => Ingrediente, (ingrediente) => ingrediente.usuario)
   ingredientes: Ingrediente[];
-
-  // 3. Compras (Para que cada alumno vea solo su historial de compras)
-  @OneToMany(() => Compra, (compra) => compra.usuario)
-  compras: Compra[];
-
-  // 4. Proveedores (Para que cada alumno gestione sus propios proveedores)
-  @OneToMany(() => Proveedor, (proveedor) => proveedor.usuario)
-  proveedores: Proveedor[];
 }

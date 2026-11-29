@@ -5,7 +5,6 @@ import { Repository } from 'typeorm';
 import { Ingrediente } from './entities/ingrediente.entity';
 import { CreateIngredienteDto } from './dto/create-ingrediente.dto';
 import { UpdateIngredienteDto } from './dto/update-ingrediente.dto';
-import { Compra } from '../compras/entities/compra.entity';
 
 @Injectable()
 export class IngredientesService {
@@ -13,8 +12,6 @@ export class IngredientesService {
     @InjectRepository(Ingrediente)
     private readonly ingredienteRepository: Repository<Ingrediente>,
 
-    @InjectRepository(Compra)
-    private readonly compraRepository: Repository<Compra>,
   ) {}
 
   // =================================================================
@@ -60,7 +57,7 @@ export class IngredientesService {
         });
     }
 
-    // Si es Alumno, solo ve SUS ingredientes
+    // Si es Estudiante, solo ve SUS ingredientes
     return this.ingredienteRepository.find({ 
       where: { usuario: { id: user.id } }, // Filtra por el usuario conectado
       order: { nombre_ingrediente: 'ASC' } 
@@ -73,7 +70,6 @@ export class IngredientesService {
   async findOne(id: number, user: any) { // Añade 'user' si quieres proteger también la vista individual
     const options: any = {
         where: { id },
-        relations: ['compras'],
     };
 
     // Si no es profesor, forzamos que el usuario coincida

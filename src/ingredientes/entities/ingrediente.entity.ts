@@ -9,7 +9,6 @@ import {
   ManyToOne,   // 👈 Importante
   JoinColumn   // 👈 Importante
 } from 'typeorm';
-import { Compra } from '../../compras/entities/compra.entity';
 import { RecetaIngrediente } from '../../recetas_ingredientes/entities/receta_ingrediente.entity';
 import { User } from '../../users/entities/user.entity'; // 👈 Asegúrate que la ruta sea correcta
 
@@ -65,8 +64,6 @@ export class Ingrediente {
 
   // --- RELACIONES ---
 
-  @OneToMany(() => Compra, (compra) => compra.ingrediente)
-  compras: Compra[];
 
   @OneToMany(() => RecetaIngrediente, (recetaIngrediente) => recetaIngrediente.ingrediente)
   recetasIngredientes: RecetaIngrediente[];

@@ -1,73 +1,120 @@
 import {
-  ConflictException,
+  ForbiddenException,
   Injectable,
+  NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import * as bcrypt from 'bcrypt';
+import { ConfigService } from '@nestjs/config';
+import { JwtService } from '@nestjs/jwt';
+import { OAuth2Client, TokenPayload } from 'google-auth-library';
+import { UsersService } from '../users/users.service';
 import { User } from '../users/entities/user.entity';
 import { Rol } from '../users/enums/rol.enum';
-import { CreateUserDto } from './dto/create-user.dto';
-import { JwtService } from '@nestjs/jwt';
 
 @Injectable()
 export class AuthService {
+  private readonly googleClient = new OAuth2Client();
+  private readonly googleClientId: string;
+  private readonly allowedDomain?: string;
+  private readonly adminEmails: Set<string>;
+
   constructor(
-    @InjectRepository(User)
-    private userRepository: Repository<User>,
-    private jwtService: JwtService,
-  ) {}
-
-  async register(createUserDto: CreateUserDto): Promise<Omit<User, 'password'>> {
-    const { email, password } = createUserDto;
-
-    const existing = await this.userRepository.findOneBy({ email });
-    if (existing) {
-      throw new ConflictException('El correo ya está registrado');
-    }
-
-    const hashedPassword = await bcrypt.hash(password, 10);
-
-    const newUser = this.userRepository.create({
-      email,
-      password: hashedPassword,
-      rol: Rol.ALUMNO,
-    });
-
-    const saved = await this.userRepository.save(newUser);
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { password: _password, ...userWithoutPassword } = saved;
-    return userWithoutPassword;
+    private readonly usersService: UsersService,
+    private readonly jwtService: JwtService,
+    config: ConfigService,
+  ) {
+    this.googleClientId = config.getOrThrow<string>('GOOGLE_CLIENT_ID');
+    this.allowedDomain =
+      config.get<string>('ALLOWED_DOMAIN')?.trim() || undefined;
+    this.adminEmails = new Set(
+      (config.get<string>('ADMIN_EMAILS') ?? '')
+        .split(',')
+        .map((e) => e.trim().toLowerCase())
+        .filter(Boolean),
+    );
   }
 
-  async login(email: string, password: string) {
-    // password tiene select: false, se carga explícitamente solo aquí
-    const user = await this.userRepository
-      .createQueryBuilder('user')
-      .addSelect('user.password')
-      .where('user.email = :email', { email })
-      .getOne();
+  async loginWithGoogle(credential: string) {
+    const payload = await this.verifyGoogleToken(credential);
 
-    if (!user) {
-      throw new UnauthorizedException('Credenciales incorrectas');
+    if (!payload.sub || !payload.email || !payload.email_verified) {
+      throw new UnauthorizedException('El correo de Google no está verificado');
     }
 
-    const valid = await bcrypt.compare(password, user.password);
-
-    if (!valid) {
-      throw new UnauthorizedException('Credenciales incorrectas');
+    if (this.allowedDomain && payload.hd !== this.allowedDomain) {
+      throw new ForbiddenException(
+        'Solo puedes ingresar con tu cuenta institucional',
+      );
     }
 
-    const payload = { sub: user.id, email: user.email, rol: user.rol };
+    const email = payload.email.toLowerCase();
+    const nombre = payload.name?.trim() || email;
+    const fotoUrl = payload.picture ?? null;
+
+    let user = await this.usersService.findByGoogleId(payload.sub);
+    if (user) {
+      user.nombre = nombre;
+      user.fotoUrl = fotoUrl;
+    } else {
+      user = this.usersService.create({
+        googleId: payload.sub,
+        email,
+        nombre,
+        fotoUrl,
+        rol: Rol.ESTUDIANTE,
+      });
+    }
+
+    if (this.adminEmails.has(email)) {
+      user.rol = Rol.ADMIN;
+    }
+
+    user = await this.usersService.save(user);
 
     return {
-      access_token: this.jwtService.sign(payload),
-      user: {
-        id: user.id,
+      access_token: this.jwtService.sign({
+        sub: user.id,
         email: user.email,
         rol: user.rol,
-      },
+        nombre: user.nombre,
+      }),
+      user: this.toResponse(user),
+    };
+  }
+
+  async me(userId: number) {
+    const user = await this.usersService.findById(userId);
+    if (!user) {
+      throw new NotFoundException('Usuario no encontrado');
+    }
+    return this.toResponse(user);
+  }
+
+  private async verifyGoogleToken(credential: string): Promise<TokenPayload> {
+    let payload: TokenPayload | undefined;
+    try {
+      const ticket = await this.googleClient.verifyIdToken({
+        idToken: credential,
+        audience: this.googleClientId,
+      });
+      payload = ticket.getPayload();
+    } catch {
+      payload = undefined;
+    }
+    if (!payload) {
+      throw new UnauthorizedException('Credencial de Google inválida');
+    }
+    return payload;
+  }
+
+  private toResponse(user: User) {
+    return {
+      id: user.id,
+      email: user.email,
+      nombre: user.nombre,
+      fotoUrl: user.fotoUrl,
+      rol: user.rol,
+      createdAt: user.createdAt,
     };
   }
 }

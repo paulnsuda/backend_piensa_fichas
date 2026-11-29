@@ -1,4 +1,5 @@
 export enum Rol {
+  ADMIN = 'admin',
   PROFESOR = 'profesor',
-  ALUMNO = 'alumno',
+  ESTUDIANTE = 'estudiante',
 }

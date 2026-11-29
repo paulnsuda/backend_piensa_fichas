@@ -17,7 +17,7 @@ export class IngredientesController {
     return this.ingredientesService.create(createIngredienteDto, req.user);
   }
 
-  // ✅ OBTENER (Aplica el filtro: Alumno solo ve lo suyo)
+  // ✅ OBTENER (Aplica el filtro: Estudiante solo ve lo suyo)
   @Get()
   findAll(@Req() req) {
     return this.ingredientesService.findAll(req.user);

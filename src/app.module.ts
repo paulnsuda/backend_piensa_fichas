@@ -5,15 +5,9 @@ import { ConfigModule } from '@nestjs/config';
 
 // Módulos
 import { AuthModule } from './auth/auth.module';
+import { UsersModule } from './users/users.module';
 import { IngredientesModule } from './ingredientes/ingredientes.module';
-import { ComprasModule } from './compras/compras.module';
-import { ProveedoresModule } from './proveedores/proveedores.module';
 import { RecetasModule } from './recetas/recetas.module';
-
-// Entidades necesarias para el Dashboard
-import { Receta } from './recetas/entities/receta.entity';
-import { Ingrediente } from './ingredientes/entities/ingrediente.entity';
-import { Compra } from './compras/entities/compra.entity';
 
 // Controladores y Servicios Base
 import { AppController } from './app.controller';
@@ -35,18 +29,14 @@ import { RolesGuard } from './auth/guards/roles.guard';
       synchronize: process.env.NODE_ENV !== 'production',
       ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false,
     }),
-    // 👇 IMPORTANTE: Esto permite usar los repositorios en AppService
-    TypeOrmModule.forFeature([Receta, Ingrediente, Compra]), 
-
     AuthModule,
+    UsersModule,
     IngredientesModule,
-    ComprasModule,
-    ProveedoresModule,
     RecetasModule,
   ],
-  controllers: [AppController], // 👈 Asegúrate de que esté aquí
+  controllers: [AppController],
   providers: [
-    AppService, // 👈 Asegúrate de que esté aquí
+    AppService,
     {
       provide: APP_GUARD,
       useClass: JwtAuthGuard,
