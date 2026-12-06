@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -17,7 +18,7 @@ import { DevLoginDto } from './dto/dev-login.dto';
 export class AuthService {
   private readonly googleClient = new OAuth2Client();
   private readonly googleClientId: string;
-  private readonly allowedDomain?: string;
+  private readonly allowedDomain: string;
   private readonly adminEmails: Set<string>;
 
   constructor(
@@ -26,8 +27,12 @@ export class AuthService {
     config: ConfigService,
   ) {
     this.googleClientId = config.getOrThrow<string>('GOOGLE_CLIENT_ID');
-    this.allowedDomain =
-      config.get<string>('ALLOWED_DOMAIN')?.trim() || undefined;
+    this.allowedDomain = config.getOrThrow<string>('ALLOWED_DOMAIN').trim();
+    if (!this.allowedDomain) {
+      throw new Error(
+        'ALLOWED_DOMAIN es obligatorio y no puede estar vacío (ej: sudamericano.edu.ec)',
+      );
+    }
     this.adminEmails = new Set(
       (config.get<string>('ADMIN_EMAILS') ?? '')
         .split(',')
@@ -43,7 +48,7 @@ export class AuthService {
       throw new UnauthorizedException('El correo de Google no está verificado');
     }
 
-    if (this.allowedDomain && payload.hd !== this.allowedDomain) {
+    if (payload.hd !== this.allowedDomain) {
       throw new ForbiddenException(
         'Solo puedes ingresar con tu cuenta institucional',
       );
@@ -54,6 +59,19 @@ export class AuthService {
     const fotoUrl = payload.picture ?? null;
 
     let user = await this.usersService.findByGoogleId(payload.sub);
+    if (!user) {
+      user = await this.usersService.findByEmail(email);
+      if (user) {
+        if (!user.googleId.startsWith('dev:')) {
+          throw new ConflictException(
+            'Este correo ya está vinculado a otra cuenta de Google',
+          );
+        }
+        // Cuenta creada por dev-login: se vincula a Google conservando rol y curso
+        user.googleId = payload.sub;
+      }
+    }
+
     if (user) {
       user.nombre = nombre;
       user.fotoUrl = fotoUrl;
@@ -83,10 +101,7 @@ export class AuthService {
   async devLogin(dto: DevLoginDto) {
     const email = dto.email.toLowerCase();
 
-    if (
-      this.allowedDomain &&
-      !email.endsWith(`@${this.allowedDomain.toLowerCase()}`)
-    ) {
+    if (!email.endsWith(`@${this.allowedDomain.toLowerCase()}`)) {
       throw new BadRequestException(
         `El correo debe terminar en @${this.allowedDomain}`,
       );
