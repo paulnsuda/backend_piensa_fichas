@@ -4,8 +4,11 @@ import {
   Column,
   OneToMany,
   CreateDateColumn,
+  ManyToOne,
+  JoinColumn,
 } from 'typeorm';
 import { Rol } from '../enums/rol.enum';
+import { Curso } from '../../cursos/entities/curso.entity';
 import { Receta } from '../../recetas/entities/receta.entity';
 import { Ingrediente } from '../../ingredientes/entities/ingrediente.entity';
 
@@ -35,6 +38,17 @@ export class User {
 
   @CreateDateColumn()
   createdAt: Date;
+
+  // Solo estudiantes: el curso al que pertenecen
+  @Column({ type: 'int', nullable: true })
+  cursoId: number | null;
+
+  @ManyToOne(() => Curso, (curso) => curso.estudiantes, {
+    nullable: true,
+    onDelete: 'SET NULL',
+  })
+  @JoinColumn({ name: 'cursoId' })
+  curso: Curso | null;
 
   // --- RELACIONES (temporales: recetas e ingredientes se reemplazan en fases siguientes) ---
   @OneToMany(() => Receta, (receta) => receta.usuario)

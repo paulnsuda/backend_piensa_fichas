@@ -1,8 +1,17 @@
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
-import { ValidationPipe } from '@nestjs/common';
+import { Logger, ValidationPipe } from '@nestjs/common';
+import {
+  assertDevLoginNotInProduction,
+  isDevLoginEnabled,
+} from './auth/dev-login.util';
 
 async function bootstrap() {
+  assertDevLoginNotInProduction();
+  if (isDevLoginEnabled()) {
+    new Logger('DevLogin').warn('DEV LOGIN ACTIVO - solo desarrollo');
+  }
+
   const app = await NestFactory.create(AppModule);
 
   // ------------------------------------------------------------------

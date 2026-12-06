@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -10,6 +11,7 @@ import { OAuth2Client, TokenPayload } from 'google-auth-library';
 import { UsersService } from '../users/users.service';
 import { User } from '../users/entities/user.entity';
 import { Rol } from '../users/enums/rol.enum';
+import { DevLoginDto } from './dto/dev-login.dto';
 
 @Injectable()
 export class AuthService {
@@ -67,10 +69,64 @@ export class AuthService {
 
     if (this.adminEmails.has(email)) {
       user.rol = Rol.ADMIN;
+      // Solo los estudiantes pertenecen a un curso
+      user.cursoId = null;
+      user.curso = null;
     }
 
     user = await this.usersService.save(user);
 
+    return this.buildLoginResponse(user);
+  }
+
+  // SOLO desarrollo local (ver DevAuthController)
+  async devLogin(dto: DevLoginDto) {
+    const email = dto.email.toLowerCase();
+
+    if (
+      this.allowedDomain &&
+      !email.endsWith(`@${this.allowedDomain.toLowerCase()}`)
+    ) {
+      throw new BadRequestException(
+        `El correo debe terminar en @${this.allowedDomain}`,
+      );
+    }
+
+    let user = await this.usersService.findByEmail(email);
+    if (!user) {
+      user = this.usersService.create({
+        googleId: `dev:${email}`,
+        email,
+        nombre: dto.nombre?.trim() || email.split('@')[0],
+        fotoUrl: null,
+        rol: Rol.ESTUDIANTE,
+      });
+    }
+
+    // El rol explícito manda; si no viene, se respeta ADMIN_EMAILS
+    if (dto.rol) {
+      user.rol = dto.rol;
+    } else if (this.adminEmails.has(email)) {
+      user.rol = Rol.ADMIN;
+    }
+    // Solo los estudiantes pertenecen a un curso
+    if (user.rol !== Rol.ESTUDIANTE) {
+      user.cursoId = null;
+      user.curso = null;
+    }
+
+    return this.buildLoginResponse(await this.usersService.save(user));
+  }
+
+  async me(userId: number) {
+    const user = await this.usersService.findByIdConCurso(userId);
+    if (!user) {
+      throw new NotFoundException('Usuario no encontrado');
+    }
+    return this.toResponse(user);
+  }
+
+  private buildLoginResponse(user: User) {
     return {
       access_token: this.jwtService.sign({
         sub: user.id,
@@ -80,14 +136,6 @@ export class AuthService {
       }),
       user: this.toResponse(user),
     };
-  }
-
-  async me(userId: number) {
-    const user = await this.usersService.findById(userId);
-    if (!user) {
-      throw new NotFoundException('Usuario no encontrado');
-    }
-    return this.toResponse(user);
   }
 
   private async verifyGoogleToken(credential: string): Promise<TokenPayload> {
@@ -115,6 +163,14 @@ export class AuthService {
       fotoUrl: user.fotoUrl,
       rol: user.rol,
       createdAt: user.createdAt,
+      curso: user.curso
+        ? {
+            id: user.curso.id,
+            nombre: user.curso.nombre,
+            paralelo: user.curso.paralelo,
+            periodo: user.curso.periodo,
+          }
+        : null,
     };
   }
 }

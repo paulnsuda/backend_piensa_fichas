@@ -6,6 +6,7 @@ import { ConfigModule } from '@nestjs/config';
 // Módulos
 import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
+import { CursosModule } from './cursos/cursos.module';
 import { IngredientesModule } from './ingredientes/ingredientes.module';
 import { RecetasModule } from './recetas/recetas.module';
 
@@ -29,8 +30,10 @@ import { RolesGuard } from './auth/guards/roles.guard';
       synchronize: process.env.NODE_ENV !== 'production',
       ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false,
     }),
-    AuthModule,
+    // Debe ir después de ConfigModule.forRoot() para ver las variables de .env
+    AuthModule.register(),
     UsersModule,
+    CursosModule,
     IngredientesModule,
     RecetasModule,
   ],

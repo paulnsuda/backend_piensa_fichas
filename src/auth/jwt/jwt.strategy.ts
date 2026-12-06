@@ -1,11 +1,15 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
+import { UsersService } from '../../users/users.service';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
-  constructor(config: ConfigService) {
+  constructor(
+    config: ConfigService,
+    private readonly usersService: UsersService,
+  ) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
@@ -13,13 +17,19 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     });
   }
 
-  async validate(payload: any) {
-    // Esto es lo que se inyecta en req.user
+  // Se lee el usuario desde la BD en cada request para que los cambios
+  // de rol o de curso apliquen de inmediato. Esto es lo que llega a req.user.
+  async validate(payload: { sub: number }) {
+    const user = await this.usersService.findById(Number(payload.sub));
+    if (!user) {
+      throw new UnauthorizedException('Usuario no encontrado');
+    }
     return {
-      id: payload.sub,
-      email: payload.email,
-      rol: payload.rol,
-      nombre: payload.nombre,
+      id: user.id,
+      email: user.email,
+      nombre: user.nombre,
+      rol: user.rol,
+      cursoId: user.cursoId,
     };
   }
 }
