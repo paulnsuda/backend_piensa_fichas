@@ -7,6 +7,7 @@ import { ConfigModule } from '@nestjs/config';
 import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
 import { CursosModule } from './cursos/cursos.module';
+import { CatalogoModule } from './catalogo/catalogo.module';
 import { IngredientesModule } from './ingredientes/ingredientes.module';
 import { RecetasModule } from './recetas/recetas.module';
 
@@ -34,6 +35,7 @@ import { RolesGuard } from './auth/guards/roles.guard';
     AuthModule.register(),
     UsersModule,
     CursosModule,
+    CatalogoModule,
     IngredientesModule,
     RecetasModule,
   ],
