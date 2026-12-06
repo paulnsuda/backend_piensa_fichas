@@ -11,7 +11,8 @@ export interface FilaCatalogoExcel {
   fila: number;
   nombre: string;
   grupo: GrupoIngrediente;
-  unidad: UnidadMedida;
+  // null cuando el archivo no tiene la columna UNIDAD DE MEDIDA
+  unidad: UnidadMedida | null;
 }
 
 export interface ErrorFilaExcel {
@@ -22,6 +23,7 @@ export interface ErrorFilaExcel {
 export interface ResultadoParseoCatalogo {
   filas: FilaCatalogoExcel[];
   errores: ErrorFilaExcel[];
+  tieneColumnaUnidad: boolean;
 }
 
 const NOMBRE_HOJA = 'base de datos';
@@ -35,9 +37,16 @@ const COLUMNAS = {
   'unidad de medida': 'UNIDAD DE MEDIDA',
 } as const;
 
+const COLUMNAS_OBLIGATORIAS: (keyof typeof COLUMNAS)[] = [
+  'grupo',
+  'ingrediente final',
+];
+
 const GRUPOS: Record<string, GrupoIngrediente> = {
   carnicos: GrupoIngrediente.CARNICOS,
   carnico: GrupoIngrediente.CARNICOS,
+  carnes: GrupoIngrediente.CARNICOS,
+  carne: GrupoIngrediente.CARNICOS,
   lacteos: GrupoIngrediente.LACTEOS,
   lacteo: GrupoIngrediente.LACTEOS,
   'pescados/mariscos': GrupoIngrediente.PESCADOS_MARISCOS,
@@ -116,10 +125,10 @@ export class CatalogoExcelParser {
 
       if (!encontrados.has('ingrediente final')) continue;
 
-      for (const [clave, etiqueta] of Object.entries(COLUMNAS)) {
+      for (const clave of COLUMNAS_OBLIGATORIAS) {
         if (!encontrados.has(clave)) {
           throw new BadRequestException(
-            `Formato no reconocido: falta la columna ${etiqueta}`,
+            `Formato no reconocido: falta la columna ${COLUMNAS[clave]}`,
           );
         }
       }
@@ -128,7 +137,8 @@ export class CatalogoExcelParser {
         columnas: {
           grupo: encontrados.get('grupo')!,
           ingrediente: encontrados.get('ingrediente final')!,
-          unidad: encontrados.get('unidad de medida')!,
+          // Opcional: el formato nuevo de la profesora no la trae
+          unidad: encontrados.get('unidad de medida') ?? null,
         },
       };
     }
@@ -141,8 +151,9 @@ export class CatalogoExcelParser {
   private recorrerFilas(
     hoja: Worksheet,
     filaEncabezado: number,
-    columnas: { grupo: number; ingrediente: number; unidad: number },
+    columnas: { grupo: number; ingrediente: number; unidad: number | null },
   ): ResultadoParseoCatalogo {
+    const tieneColumnaUnidad = columnas.unidad !== null;
     const filas: FilaCatalogoExcel[] = [];
     const errores: ErrorFilaExcel[] = [];
     // nombre normalizado → primera fila donde apareció
@@ -153,7 +164,10 @@ export class CatalogoExcelParser {
       const row = hoja.getRow(r);
       const grupoTxt = this.leerCelda(row.getCell(columnas.grupo));
       const nombre = this.leerCelda(row.getCell(columnas.ingrediente));
-      const unidadTxt = this.leerCelda(row.getCell(columnas.unidad));
+      const unidadTxt =
+        columnas.unidad !== null
+          ? this.leerCelda(row.getCell(columnas.unidad))
+          : '';
 
       // a) fila vacía (en las columnas que importan)
       if (!grupoTxt && !nombre && !unidadTxt) continue;
@@ -184,8 +198,9 @@ export class CatalogoExcelParser {
         motivos.push(`Grupo no reconocido: ${grupoFila}`);
       }
 
-      const unidad = this.mapearUnidad(unidadTxt);
-      if (!unidad) {
+      // Sin columna de unidad: el servicio decide (kg para nuevos, conserva la de los existentes)
+      const unidad = tieneColumnaUnidad ? this.mapearUnidad(unidadTxt) : null;
+      if (tieneColumnaUnidad && !unidad) {
         motivos.push(
           `Unidad no válida: ${unidadTxt || '(vacía)'} (solo kg o L)`,
         );
@@ -199,14 +214,14 @@ export class CatalogoExcelParser {
         vistos.set(clave, r);
       }
 
-      if (motivos.length > 0 || !grupo || !unidad) {
+      if (motivos.length > 0 || !grupo) {
         errores.push({ fila: r, motivo: motivos.join('; ') });
       } else {
         filas.push({ fila: r, nombre, grupo, unidad });
       }
     }
 
-    return { filas, errores };
+    return { filas, errores, tieneColumnaUnidad };
   }
 
   private mapearGrupo(texto: string): GrupoIngrediente | null {

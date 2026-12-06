@@ -20,7 +20,7 @@ import { QueryCatalogoDto } from './dto/query-catalogo.dto';
 import {
   CatalogoExcelParser,
   ErrorFilaExcel,
-  FilaCatalogoExcel,
+  ResultadoParseoCatalogo,
 } from './catalogo-excel.parser';
 import { UsuarioActual } from '../cursos/cursos.service';
 import { Rol } from '../users/enums/rol.enum';
@@ -28,6 +28,8 @@ import {
   limpiarTexto,
   normalizarTexto,
 } from '../common/utils/normalizar-texto.util';
+import { GrupoIngrediente } from '../common/enums/grupo-ingrediente.enum';
+import { UnidadMedida } from '../common/enums/unidad-medida.enum';
 
 export type ModoImportacion = 'previsualizar' | 'confirmar';
 export const MODOS_IMPORTACION: ModoImportacion[] = [
@@ -38,11 +40,21 @@ export const MODOS_IMPORTACION: ModoImportacion[] = [
 export interface ResultadoImportacion {
   modo: ModoImportacion;
   totalFilasLeidas: number;
-  nuevos: FilaCatalogoExcel[];
+  nuevos: {
+    fila: number;
+    nombre: string;
+    grupo: GrupoIngrediente;
+    unidad: UnidadMedida;
+  }[];
   actualizados: { fila: number; nombre: string; cambios: string[] }[];
   sinCambios: number;
   errores: ErrorFilaExcel[];
+  avisos: string[];
 }
+
+export const AVISO_SIN_COLUMNA_UNIDAD =
+  'El archivo no tiene la columna UNIDAD DE MEDIDA: los ingredientes nuevos se crearán en kg. ' +
+  'Revisa los líquidos (leche, aceite, vino, etc.) y cámbialos a L desde el catálogo.';
 
 // Código de PostgreSQL para violación de UNIQUE
 const PG_UNIQUE_VIOLATION = '23505';
@@ -133,15 +145,15 @@ export class CatalogoService {
     buffer: Buffer,
     modo: ModoImportacion,
   ): Promise<ResultadoImportacion> {
-    const { filas, errores } = await this.parser.parse(buffer);
+    const parseo = await this.parser.parse(buffer);
 
     if (modo === 'previsualizar') {
-      return this.clasificar(this.repo.manager, filas, errores, modo, false);
+      return this.clasificar(this.repo.manager, parseo, modo, false);
     }
 
     try {
       return await this.dataSource.transaction((manager) =>
-        this.clasificar(manager, filas, errores, modo, true),
+        this.clasificar(manager, parseo, modo, true),
       );
     } catch (err) {
       if (this.esDuplicado(err)) {
@@ -157,11 +169,12 @@ export class CatalogoService {
    * Compara las filas válidas con la BD por nombreNormalizado.
    * Si `escribir` es true, inserta los nuevos y actualiza los cambiados
    * usando el manager recibido (la transacción).
+   * Si el archivo no trae la columna de unidad (fila.unidad === null),
+   * los nuevos se crean en kg y los existentes conservan su unidad.
    */
   private async clasificar(
     manager: EntityManager,
-    filas: FilaCatalogoExcel[],
-    errores: ErrorFilaExcel[],
+    { filas, errores, tieneColumnaUnidad }: ResultadoParseoCatalogo,
     modo: ModoImportacion,
     escribir: boolean,
   ): Promise<ResultadoImportacion> {
@@ -183,13 +196,14 @@ export class CatalogoService {
       const existente = porClave.get(claves[i]);
 
       if (!existente) {
-        nuevos.push({ ...f });
+        const unidad = f.unidad ?? UnidadMedida.KG;
+        nuevos.push({ fila: f.fila, nombre: f.nombre, grupo: f.grupo, unidad });
         aInsertar.push(
           repo.create({
             nombre: f.nombre,
             nombreNormalizado: claves[i],
             grupo: f.grupo,
-            unidad: f.unidad,
+            unidad,
             activo: true,
           }),
         );
@@ -201,7 +215,7 @@ export class CatalogoService {
         cambios.push(`grupo: ${existente.grupo} → ${f.grupo}`);
         existente.grupo = f.grupo;
       }
-      if (existente.unidad !== f.unidad) {
+      if (f.unidad !== null && existente.unidad !== f.unidad) {
         cambios.push(`unidad: ${existente.unidad} → ${f.unidad}`);
         existente.unidad = f.unidad;
       }
@@ -231,6 +245,7 @@ export class CatalogoService {
       actualizados,
       sinCambios,
       errores: [...errores].sort((a, b) => a.fila - b.fila),
+      avisos: tieneColumnaUnidad ? [] : [AVISO_SIN_COLUMNA_UNIDAD],
     };
   }
 

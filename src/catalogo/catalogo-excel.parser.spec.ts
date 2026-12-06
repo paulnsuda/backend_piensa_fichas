@@ -169,16 +169,52 @@ describe('CatalogoExcelParser', () => {
     ]);
   });
 
-  it('rechaza el archivo si falta una columna obligatoria', async () => {
+  it('rechaza el archivo si falta una columna obligatoria (GRUPO)', async () => {
     const buffer = await crearExcel([
-      ['GRUPO', 'INGREDIENTE FINAL', 'PRECIO'],
-      ['Frutas', 'Mora', 2],
+      ['CATEGORIA', 'INGREDIENTE FINAL', 'UNIDAD DE MEDIDA'],
+      ['Frutas', 'Mora', 'kg'],
     ]);
     await expect(parser.parse(buffer)).rejects.toThrow(
-      new BadRequestException(
-        'Formato no reconocido: falta la columna UNIDAD DE MEDIDA',
-      ),
+      new BadRequestException('Formato no reconocido: falta la columna GRUPO'),
     );
+  });
+
+  it('informa que la columna de unidad está presente', async () => {
+    const buffer = await crearExcel([ENCABEZADO, ['Frutas', 'Mora', 'kg']]);
+    expect((await parser.parse(buffer)).tieneColumnaUnidad).toBe(true);
+  });
+
+  describe('formato nuevo, sin columna UNIDAD DE MEDIDA', () => {
+    let resultado: Awaited<ReturnType<CatalogoExcelParser['parse']>>;
+
+    beforeAll(async () => {
+      const buffer = await crearExcel([
+        /* 1 */ ['GRUPO', 'INGREDIENTE FINAL', 'PRECIO', 'PROVEEDOR'],
+        /* 2 */ ['Carnes'],
+        /* 3 */ [null, 'Lomo fino', 12.5],
+        /* 4 */ ['carne', 'Costilla de cerdo'],
+        /* 5 */ ['LÁCTEOS'],
+        /* 6 */ [null, 'Leche entera', 1.1],
+      ]);
+      resultado = await parser.parse(buffer);
+    });
+
+    it('no la exige y lo informa con tieneColumnaUnidad = false', () => {
+      expect(resultado.tieneColumnaUnidad).toBe(false);
+      expect(resultado.errores).toEqual([]);
+    });
+
+    it('deja la unidad en null para que el servicio decida', () => {
+      expect(resultado.filas.map((f) => f.unidad)).toEqual([null, null, null]);
+    });
+
+    it('mapea "Carnes" y "carne" a cárnicos', () => {
+      expect(resultado.filas).toEqual([
+        { fila: 3, nombre: 'Lomo fino', grupo: GrupoIngrediente.CARNICOS, unidad: null },
+        { fila: 4, nombre: 'Costilla de cerdo', grupo: GrupoIngrediente.CARNICOS, unidad: null },
+        { fila: 6, nombre: 'Leche entera', grupo: GrupoIngrediente.LACTEOS, unidad: null },
+      ]);
+    });
   });
 
   it('rechaza el archivo si no encuentra la fila de encabezados', async () => {
