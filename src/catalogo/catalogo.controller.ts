@@ -30,8 +30,13 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { Rol } from '../users/enums/rol.enum';
 
 const MAX_BYTES_EXCEL = 2 * 1024 * 1024; // 2 MB
-const MIME_XLSX =
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+// Algunos navegadores en Windows sin Office envían el .xlsx como
+// octet-stream o sin mimetype; el parser rechaza con 400 lo que no sea un Excel válido.
+const MIMES_XLSX_ACEPTADOS = [
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/octet-stream',
+  '',
+];
 
 @Controller('catalogo')
 export class CatalogoController {
@@ -61,7 +66,7 @@ export class CatalogoController {
       fileFilter: (_req, file, cb) => {
         const esXlsx =
           file.originalname.toLowerCase().endsWith('.xlsx') &&
-          file.mimetype === MIME_XLSX;
+          MIMES_XLSX_ACEPTADOS.includes(file.mimetype ?? '');
         if (!esXlsx) {
           return cb(
             new BadRequestException(
