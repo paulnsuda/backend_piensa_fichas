@@ -229,5 +229,29 @@ describe('CosteoService', () => {
       expect(redondear(-1.005, 2)).toBe(-1.01);
       expect(redondear(null, 2)).toBeNull();
     });
+
+    it('funciona con números muy pequeños y en notación exponencial', () => {
+      expect(redondear(1e-7, 4)).toBe(0);
+      expect(Object.is(redondear(-1e-7, 4), -0)).toBe(false); // sin -0
+      expect(redondear(0.00005, 4)).toBe(0.0001);
+      expect(redondear(5e-5, 4)).toBe(0.0001);
+      expect(redondear(1.5e-3, 3)).toBe(0.002);
+      expect(redondear(1e21, 2)).toBe(1e21);
+    });
+
+    it('negativos simétricos y valores normales', () => {
+      expect(redondear(-1.005, 2)).toBe(-1.01);
+      expect(redondear(565.2149, 2)).toBe(565.21);
+      expect(redondear(-565.2149, 2)).toBe(-565.21);
+      expect(redondear(2.675, 2)).toBe(2.68);
+      expect(redondear(1.2345, 0)).toBe(1);
+      expect(redondear(0, 2)).toBe(0);
+    });
+
+    it('Infinity y NaN → null', () => {
+      expect(redondear(Infinity, 2)).toBeNull();
+      expect(redondear(-Infinity, 2)).toBeNull();
+      expect(redondear(NaN, 2)).toBeNull();
+    });
   });
 });
